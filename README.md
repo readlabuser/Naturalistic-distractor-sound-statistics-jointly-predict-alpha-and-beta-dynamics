@@ -7,11 +7,13 @@ This repository contains analysis and figure-generation code for the manuscript:
 > (Manuscript submitted to *The Journal of Neuroscience*)
 †Shared first authors.
 
-The project combines a naturalistic speech-in-noise task with 64-channel EEG to test how **trial-by-trial background sound statistics** — acoustic stationarity and foreground–background cosine similarity. If you use this code in your work, please cite the manuscript above once published.
+The project combines a naturalistic speech-in-noise task with 64-channel EEG recording to test how **trial-by-trial background sound statistics** — acoustic stationarity and foreground–background cosine similarity impact speech-in-noise task performance. If you use this code in your work, please cite the manuscript above once published.
 
 ## Repository contents
 
-The repo is organized around the major analyses reported in the paper, with the provded scripts being located in the "Scripts" content folder. Given the size of raw and preprocessed data, this are not provided at present. However, they are readily available by contacting first authors: tylor.harlow@uconn.edu & laila.almotwaly@uconn.edu
+The repo is organized around the major analyses reported in the paper, with the provided scripts being located in the "Scripts" content folder. 
+The raw and preprocessed data are not provided at present. 
+However, they can be made available by contacting heather.read@uconn.edu
 
 ### Key MATLAB analysis scripts
 
