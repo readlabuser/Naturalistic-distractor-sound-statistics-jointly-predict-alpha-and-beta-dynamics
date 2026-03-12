@@ -7,7 +7,7 @@ This repository contains analysis and figure-generation code for the manuscript:
 > (Manuscript submitted to *eNeuro*)  
 > †Shared first authors.
 
-The project combines a naturalistic speech-in-noise task with 64-channel EEG to investigate how **background sound statistics** (acoustic stationarity and foreground-background cosine similarity) shape speech-in-noise performance and neural dynamics.
+The project combines a naturalistic speech-in-noise task with 64-channel EEG to investigate how background sound statistics (acoustic stationarity and foreground-background cosine similarity) shape speech-in-noise performance and neural dynamics.
 
 ## Repository contents
 
@@ -17,11 +17,11 @@ This repository is organized around two main folders:
 - `eNeuro utils/` — helper functions used by analysis scripts
 
 Raw and preprocessed participant data are not currently included in this repository.  
-For access, contact: **tylor.harlow@uconn.edu**
+For access, contact: **tylor.harlow@uconn.edu and laila.almotwaly@uconn.edu**
 
 ## `eNeuro Scripts` (current files)
 
-### Preprocessing and QC
+### Preprocessing and Quality Check
 
 | Script | Purpose |
 |---|---|
@@ -48,6 +48,7 @@ For access, contact: **tylor.harlow@uconn.edu**
 | `GEDbyTRFspectrograms_eNeuro.m` | Projects data through GED component and computes evoked/induced time-frequency summaries. |
 | `BuildTRFgamm_eNeuro.m` | Builds long-format trial-time tablefor GAMM analyses of GED-projected TRF responses. |
 | `UpdatedTRFGAMM_eNeuro.R` | Fits GAMMs for GED-TRF time courses and exports fitted curves, PPC diagnostics, and model-summary CSVs. |
+| `PlotTRFs_eNeuro.asv` | Generate resulting figures from TRF analyses. |
 
 ### Alpha/Beta spectral and trial-level modeling
 
@@ -57,12 +58,6 @@ For access, contact: **tylor.harlow@uconn.edu**
 | `ClusterSpectrograms_eNeuro.m` | Extracts cluster-based alpha/beta time-frequency features.|
 | `AlphaBetaGAMM_eNeuro.R` | Fits GAMMs for cluster-level alpha/beta trajectories vs stationarity, exports prediction/model-comparison tables. |
 | `ERDtoN300_eNeuro.m` | Extracts single-trial left alpha/beta ERD and GED-derived N300 metrics, then fits mixed-effects regressions. |
-
-### Other file in folder
-
-| File | Note |
-|---|---|
-| `PlotTRFs_eNeuro.asv` | Generate resulting figures from TRF analyses. |
 
 ## `eNeuro utils` (current files)
 
@@ -83,7 +78,6 @@ For access, contact: **tylor.harlow@uconn.edu**
 | `npperm.m` | Non-parametric permutation testing helper for time-series comparisons. |
 
 ### Utility data/support files
-
 | File | Purpose |
 |---|---|
 | `Channels.mat` | Channel/location support data. |
@@ -92,7 +86,6 @@ For access, contact: **tylor.harlow@uconn.edu**
 ## Dependencies
 
 ### MATLAB
-
 - MATLAB R2024b (or compatible)
 - Signal Processing Toolbox
 - Statistics and Machine Learning Toolbox
@@ -102,7 +95,6 @@ For access, contact: **tylor.harlow@uconn.edu**
 - FOOOF MATLAB/Python wrapper (Python environment configured in script)
 
 ### R
-
 - R >= 4.0
 - `mgcv`
 - `tidyverse`
@@ -116,11 +108,9 @@ For access, contact: **tylor.harlow@uconn.edu**
 - `readr`
 
 ## Reproducibility notes
-
 - Scripts assume execution from repository root (e.g., `/Applications/Toolbox/DIN`) and use relative paths such as `./data2/`, `./preprocessed2/`, and `./sounds/`.
 - Some scripts expect intermediate outputs from earlier steps (TRF, GED, and cluster files).
 - Recommended order is: sound statistics -> EEG preprocessing -> TRF estimation -> GED -> alpha/beta clustering -> GAMM/GLME analyses.
 
 ## Citation
-
 If you use this code, please cite the manuscript above (or the final published article once available).
