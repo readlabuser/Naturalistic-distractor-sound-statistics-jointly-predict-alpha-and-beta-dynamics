@@ -4,7 +4,7 @@ This repository contains analysis and figure-generation code for the manuscript:
 
 > Harlow, T.J.†, Almotwaly, L.†, Viswanath, A.M., Chrobak, J.J., & Read, H.L.  
 > **Naturalistic distractor sound statistics jointly shape alpha and beta dynamics, evoked response potentials, and speech-in-noise task performance**  
-> (Manuscript submitted to *The Journal of Neuroscience*)
+> (Manuscript submitted to *ENeuro*)
 †Shared first authors.
 
 The project combines a naturalistic speech-in-noise task with 64-channel EEG recording to test how **trial-by-trial background sound statistics** — acoustic stationarity and foreground–background cosine similarity impact speech-in-noise task performance. If you use this code in your work, please cite the manuscript above once published.
