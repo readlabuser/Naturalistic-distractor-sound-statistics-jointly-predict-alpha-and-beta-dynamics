@@ -13,8 +13,8 @@ The project combines a naturalistic speech-in-noise task with 64-channel EEG to 
 
 This repository is organized around two main folders:
 
-- `eNeuro Scripts/` — end-to-end analysis scripts (MATLAB + R)
-- `eNeuro utils/` — reusable helper functions used by analysis scripts
+- `eNeuro Scripts/` — contains major analysis scripts (MATLAB + R)
+- `eNeuro utils/` — helper functions used by analysis scripts
 
 Raw and preprocessed participant data are not currently included in this repository.  
 For access, contact: **tylor.harlow@uconn.edu**
