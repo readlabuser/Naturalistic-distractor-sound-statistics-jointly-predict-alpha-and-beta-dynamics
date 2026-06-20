@@ -1,4 +1,4 @@
-# Naturalistic Distractor Sound Statistics Jointly Shape Alpha and Beta Dynamics, Evoked Response Potentials, and Speech-in-Noise Task Performance
+# Naturalistic Distractor Sound Statistics Jointly Predict Alpha and Beta Dynamics, Evoked Response Potentials, and Speech-in-Noise Task Performance
 
 This repository contains analysis and figure-generation code for the manuscript:
 
