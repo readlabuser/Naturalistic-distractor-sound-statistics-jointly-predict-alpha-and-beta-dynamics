@@ -1,19 +1,25 @@
+%% Part of code created for Manuscript titled:
+% "Naturalistic distractor sound statistics jointly shape alpha and beta dynamics, evoked response potentials, and speech-in-noise task performance"
+% Tylor J Harlow, Laila Almotwaly, Akshat Viswanath, James Chrobak, Heather L. Read
+%
+% Written Tylor J Harlow 3/12/2026
+
 %% Housekeeping
 clear
 clc
 
 % Set directory bases
-base = './data2/';          % Change "data" to "data2" to process longer ISI recordings
-base2 = './preprocessed2/'; % Same here
+base = './data2/';
+base2 = './preprocessed2/';
 
 % Grab files of interest
 basedir = append(base2,'postGEIG/');
 files = dir(basedir);
-files = files(5:end); % CHANGE LATER TO ADD OTHER FILES
+files = files(3:end);
+addpath('./utils'); files = keepIncluded(files, pwd);
 
 % Get list of subject IDs & dates
 names = cell2mat({files.name}.');
-% dates = names(:,11:16);
 IDs = names(:,1:7);
 
 % Get excluded indices
@@ -28,7 +34,7 @@ load('./preprocessed2/GEDbyTRF_eNeuro.mat')
 
 % Loop through participants
 for sub = 1:length(IDs)
-    
+
     % Load dataset %
     % Loop ID
     tic
@@ -43,7 +49,7 @@ for sub = 1:length(IDs)
     load(str,'data')
 
     % Unpack vector
-    wComp = trfGED(sub).V(:);
+    wComp = trfFilter(trfGED(sub), IDs(sub,:), base2);
 
     % Filter and epoch
     data(1).filtType = "band";
@@ -62,8 +68,7 @@ for sub = 1:length(IDs)
     goodBgAbs = goodBgAbs(tf);
 
     % Foreground indices in erpFore local space
-    goodFgAbs = reshape([3*goodBgAbs(:)-2, 3*goodBgAbs(:)-1, 3*goodBgAbs(:)].',[],1); % absolute
-    goodFgLoc = reshape([3*bgLoc(:)-2,     3*bgLoc(:)-1,     3*bgLoc(:)].',[],1);     % local
+    [goodFgLoc, goodFgAbs] = digitEpochMap(data, All, goodBgAbs); %#ok<ASGLU>
 
     % Clip foreground
     fDat = double(data(1).erpFore);
@@ -85,9 +90,9 @@ for sub = 1:length(IDs)
     % Loop through trials
     parfor tr = 1:size(induced,3)
         % Get induced
-        X = squeeze(induced(:,:,tr));    
+        X = squeeze(induced(:,:,tr));
         X = wComp' * X;
-        
+
         % Transform
         ind(tr,:,:) = wavecwt(X', data(1).fs, frange, ncycles, nsteps,'lin');
     end

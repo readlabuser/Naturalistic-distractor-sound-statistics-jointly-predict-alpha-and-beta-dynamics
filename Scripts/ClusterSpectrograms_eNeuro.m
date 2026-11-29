@@ -9,49 +9,38 @@ clear
 clc
 
 % Set directory bases
-base = './data2/';          % Change "data" to "data2" to process longer ISI recordings
-base2 = './preprocessed2/'; % Same here
+base = './data2/';
+base2 = './preprocessed2/';
 
-% Grab files of interest
-basedir = append(base2,'postGEIG/');
-files = dir(basedir);
-files = files(5:end); % CHANGE LATER TO ADD OTHER FILES
-
-% Get list of subject IDs & dates
-names = cell2mat({files.name}.');
-% dates = names(:,11:16);
-IDs = names(:,1:7);
-
-% Get excluded indices
-ex = [];
-inc = setdiff(1:size(IDs,1),ex);
-IDs = IDs(inc,:);
+files = dir(fullfile(base2,'final','sub_*.mat')); names = sort({files.name});
+load(fullfile(base2,'Exclude.mat'),'exclude')
+IDs = char(erase(names(setdiff(1:numel(names), exclude)), '.mat'));
 
 % Load GED/TRF data
 load('./preprocessed2/AlphaBetaFOOOFclusters_eNeuro.mat')
 
 % Unpack cluster indices of interest
-w1 = results(1); w2 = results(2);
-lA = intersect(w1.AlphaIDs,w1.Left);
-rA = intersect(w1.AlphaIDs,w1.Right);
-lB = intersect(w1.BetaIDs,w1.Left);
-fB = intersect(w2.BetaIDs,setdiff(1:64,[lB ; 53])); % Left temporal electrodes and CPz
+aROI = results(1).AlphaIDs; bROI = results(1).BetaIDs;
+aROIL = intersect(aROI, results(1).Left); aROIR = intersect(aROI, results(1).Right);
+bROIL = intersect(bROI, results(1).Left); bROIR = intersect(bROI, results(1).Right);
+Lc = load('Chanlocs.mat','chanlocs'); mid = find(endsWith(lower({Lc.chanlocs.labels}),'z'));
+aROIL = setdiff(aROIL, mid); aROIR = setdiff(aROIR, mid); bROIL = setdiff(bROIL, mid); bROIR = setdiff(bROIR, mid);
 
 %% Projections & get spectrograms
 
-% Initialize GAM table 
-tbl = table([],[],[],[],[],[],[],[],[],[],'VariableNames', ...
-    {'Subject','Trial','Time','lAlpha','rAlpha','lBeta','fBeta','Stat','Dist','ARStart'});
+% Initialize GAM table
+tbl = table([],[],[],[],[],[],[],[],[],[],[],[],'VariableNames', ...
+    {'Subject','Trial','Time','Alpha','AlphaL','AlphaR','Beta','BetaL','BetaR','Stat','Dist','ARStart'});
 
 % Load sound statistics file
-load('DistancesDigit_eNeuro.mat');
+load('./preprocessed2/DistancesDigit_eNeuro.mat');
 m = m'; v = v';
-distAll = m(:);  
+distAll = m(:);
 statAll = v(:);
 
 % Loop through participants
 for sub = 1:length(IDs)
-    
+
     % Load dataset %
     % Loop ID
     tic
@@ -82,8 +71,7 @@ for sub = 1:length(IDs)
     goodBgAbs = goodBgAbs(tf);
 
     % Foreground indices in erpFore local space
-    goodFgAbs = reshape([3*goodBgAbs(:)-2, 3*goodBgAbs(:)-1, 3*goodBgAbs(:)].',[],1); % absolute
-    goodFgLoc = reshape([3*bgLoc(:)-2,     3*bgLoc(:)-1,     3*bgLoc(:)].',[],1);     % local
+    [goodFgLoc, goodFgAbs] = digitEpochMap(data, All, goodBgAbs);
 
     % Clip foreground
     fDat = double(data(1).erpFore);
@@ -100,61 +88,64 @@ for sub = 1:length(IDs)
 
     % Get frequencies indices
     aidx = find(frex >= 7 & frex <= 13);
-    bidx = find(frex >= 15 & frex <= 30);
+    bidx = find(frex >= 15 & frex <= 25);
 
     % Pre projection
     C = size(induced,1); T = size(induced,2); N = size(induced,3);
-    resplA = zeros(T,N); resprA = zeros(T,N);
-    resplB = zeros(T,N); respfB = zeros(T,N);
+    respA = zeros(T,N); respB = zeros(T,N); respAL = zeros(T,N); respAR = zeros(T,N); respBL = zeros(T,N); respBR = zeros(T,N);
 
     % Loop through trials
     parfor tr = 1:N
         % Get induced
-        X = squeeze(induced(:,:,tr));    
-        
+        X = squeeze(induced(:,:,tr));
+
         % Transform
         tmp = wavecwt(X', data(1).fs, frange, ncycles, nsteps,'lin');
 
         % Parse into clusters
-        LA(tr,:,:) = squeeze(mean(abs(tmp(:,lA,:)).^2,2));  
-        RA(tr,:,:) = squeeze(mean(abs(tmp(:,rA,:)).^2,2)); 
-        LB(tr,:,:) = squeeze(mean(abs(tmp(:,lB,:)).^2,2));  
-        FB(tr,:,:) = squeeze(mean(abs(tmp(:,fB,:)).^2,2));  
+        SA(tr,:,:) = squeeze(mean(abs(tmp(:,aROI,:)).^2,2));
+        SAL(tr,:,:) = squeeze(mean(abs(tmp(:,aROIL,:)).^2,2));
+        SAR(tr,:,:) = squeeze(mean(abs(tmp(:,aROIR,:)).^2,2));
+        SB(tr,:,:) = squeeze(mean(abs(tmp(:,bROI,:)).^2,2));
+        SBL(tr,:,:) = squeeze(mean(abs(tmp(:,bROIL,:)).^2,2));
+        SBR(tr,:,:) = squeeze(mean(abs(tmp(:,bROIR,:)).^2,2));
 
         % Clip into frequencies of interest for GAMM
-        respla = squeeze(mean(abs(tmp(aidx,lA,:)).^2,[2 1]));
-        respra = squeeze(mean(abs(tmp(aidx,rA,:)).^2,[2 1]));
-        resplb = squeeze(mean(abs(tmp(bidx,lB,:)).^2,[2 1]));
-        respfb = squeeze(mean(abs(tmp(bidx,fB,:)).^2,[2 1]));
+        respa = squeeze(mean(abs(tmp(aidx,aROI,:)).^2,[2 1]));
+        respal = squeeze(mean(abs(tmp(aidx,aROIL,:)).^2,[2 1]));
+        respar = squeeze(mean(abs(tmp(aidx,aROIR,:)).^2,[2 1]));
+        respb = squeeze(mean(abs(tmp(bidx,bROI,:)).^2,[2 1]));
+        respbl = squeeze(mean(abs(tmp(bidx,bROIL,:)).^2,[2 1]));
+        respbr = squeeze(mean(abs(tmp(bidx,bROIR,:)).^2,[2 1]));
 
         % Baseline normalize frequency specific activity
         baseIdx = find(t > -0.25 & t < 0);
-        resplA(:,tr) = respla - mean(respla(baseIdx));
-        resprA(:,tr) = respra - mean(respra(baseIdx));
-        resplB(:,tr) = resplb - mean(resplb(baseIdx));
-        respfB(:,tr) = respfb - mean(respfb(baseIdx));
-        
+        respA(:,tr) = respa - mean(respa(baseIdx));
+        respAL(:,tr) = respal - mean(respal(baseIdx));
+        respAR(:,tr) = respar - mean(respar(baseIdx));
+        respB(:,tr) = respb - mean(respb(baseIdx));
+        respBL(:,tr) = respbl - mean(respbl(baseIdx));
+        respBR(:,tr) = respbr - mean(respbr(baseIdx));
+
     end
 
     % Average
-    la = squeeze(mean(LA));
-    ra = squeeze(mean(RA));
-    lb = squeeze(mean(LB));
-    fb = squeeze(mean(FB));
+    sa = squeeze(mean(SA)); sb = squeeze(mean(SB)); sal = squeeze(mean(SAL)); sar = squeeze(mean(SAR));
+    sbl = squeeze(mean(SBL)); sbr = squeeze(mean(SBR));
+    clear SA SB SAL SAR SBL SBR
 
     % Trim
     trimIdx = find(t > -0.25 & t < 0.7);
     t = t(trimIdx);
-    la = la(:,trimIdx);
-    ra = ra(:,trimIdx);
-    lb = lb(:,trimIdx);
-    fb = fb(:,trimIdx);
+    sa = sa(:,trimIdx); sb = sb(:,trimIdx); sal = sal(:,trimIdx); sar = sar(:,trimIdx); sbl = sbl(:,trimIdx); sbr = sbr(:,trimIdx);
 
     % Export spectrograms
-    lAlpha(sub,:,:) = 10 * log10(la ./ mean(la,2));
-    rAlpha(sub,:,:) = 10 * log10(ra ./ mean(ra,2));
-    lBeta(sub,:,:) = 10 * log10(lb ./ mean(lb,2));
-    fBeta(sub,:,:) = 10 * log10(fb ./ mean(fb,2));
+    AlphaSpec(sub,:,:) = 10 * log10(sa ./ mean(sa,2));
+    AlphaLSpec(sub,:,:) = 10 * log10(sal ./ mean(sal,2));
+    AlphaRSpec(sub,:,:) = 10 * log10(sar ./ mean(sar,2));
+    BetaSpec(sub,:,:)  = 10 * log10(sb ./ mean(sb,2));
+    BetaLSpec(sub,:,:) = 10 * log10(sbl ./ mean(sbl,2));
+    BetaRSpec(sub,:,:) = 10 * log10(sbr ./ mean(sbr,2));
 
     % Align statistics for GAMM table
     T = length(t);
@@ -163,7 +154,7 @@ for sub = 1:length(IDs)
 
     % Build long-format columns (trial-major with time within trial)
     subjCol  = repmat({IDs(sub,:)}, T*N, 1);
-    trialCol = repelem(goodFgAbs(:), T, 1);         
+    trialCol = repelem(goodFgAbs(:), T, 1);
     timeCol  = repmat(t(:), N, 1);
 
     % Keep sign convention from your old code (negated stat/dist)
@@ -174,21 +165,25 @@ for sub = 1:length(IDs)
     arCol    = repmat([1; zeros(T-1,1)], N, 1);
 
     % Trim collapsed responses
-    resplA = resplA(trimIdx,:); resplA = resplA(:);
-    resprA = resprA(trimIdx,:); resprA = resprA(:);
-    resplB = resplB(trimIdx,:); resplB = resplB(:);
-    respfB = respfB(trimIdx,:); respfB = respfB(:);
+    respA = respA(trimIdx,:); respA = respA(:);
+    respAL = respAL(trimIdx,:); respAL = respAL(:);
+    respAR = respAR(trimIdx,:); respAR = respAR(:);
+    respB = respB(trimIdx,:); respB = respB(:);
+    respBL = respBL(trimIdx,:); respBL = respBL(:);
+    respBR = respBR(trimIdx,:); respBR = respBR(:);
 
     % Export table
-    smltbl = table(subjCol,trialCol,timeCol,resplA,resprA,resplB,respfB,statCol,distCol,arCol, ...
-        'VariableNames', {'Subject','Trial','Time','lAlpha','rAlpha','lBeta','fBeta','Stat','Dist','ARStart'});
+    smltbl = table(subjCol,trialCol,timeCol,respA,respAL,respAR,respB,respBL,respBR,statCol,distCol,arCol, ...
+        'VariableNames', {'Subject','Trial','Time','Alpha','AlphaL','AlphaR','Beta','BetaL','BetaR','Stat','Dist','ARStart'});
     tbl = [tbl; smltbl];
 
 end
 
 % Save
 writetable(tbl,'./preprocessed2/AlphaBetaGAMM_eNeuro.csv')
-save('./preprocessed/ClustersSpectrograms_eNeuro.mat','-v7.3')
+save('./preprocessed2/ClustersSpectrograms_eNeuro.mat','-v7.3')
+save('./preprocessed2/SpectrogramsGroup_eNeuro.mat','AlphaSpec','AlphaLSpec','AlphaRSpec','BetaSpec','BetaLSpec','BetaRSpec', ...
+    't','frange','nsteps','aROIL','aROIR','bROIL','bROIR')
 
 %% Post process
 
@@ -196,20 +191,17 @@ save('./preprocessed/ClustersSpectrograms_eNeuro.mat','-v7.3')
 frex = linspace(frange(1),frange(2),nsteps);
 
 % Subject averages
-lAmu = squeeze(mean(lAlpha));
-rAmu = squeeze(mean(rAlpha));
-lBmu = squeeze(mean(lBeta));
-fBmu = squeeze(mean(fBeta));
+Amu = squeeze(mean(AlphaSpec)); Bmu = squeeze(mean(BetaSpec));
 
 %% Basic figure
 
 f0 = figure;
 
-subplot(221)
-contourf(t,frex,zscore(lAmu,0,2),30,'linecolor','none')
+subplot(211)
+contourf(t,frex,zscore(Amu,0,2),30,'linecolor','none')
 hold on
 plot([0 0],[2 50],'--','color',[0.5 0.5 0.5],'linewidth',2)
-title('Left Alpha')
+title('Alpha ROI')
 colormap jet
 box off
 pbaspect([2 1 1])
@@ -218,11 +210,11 @@ ylabel('Frequency (Hz)')
 colorbar
 caxis([-2 2])
 
-subplot(222)
-contourf(t,frex,zscore(rAmu,0,2),30,'linecolor','none')
+subplot(212)
+contourf(t,frex,zscore(Bmu,0,2),30,'linecolor','none')
 hold on
 plot([0 0],[2 50],'--','color',[0.5 0.5 0.5],'linewidth',2)
-title('Right Alpha')
+title('Beta ROI')
 colormap jet
 box off
 pbaspect([2 1 1])
@@ -230,33 +222,6 @@ xlabel('Time (s)')
 ylabel('Frequency (Hz)')
 colorbar
 caxis([-2 2])
-
-subplot(223)
-contourf(t,frex,zscore(lBmu,0,2),30,'linecolor','none')
-hold on
-plot([0 0],[2 50],'--','color',[0.5 0.5 0.5],'linewidth',2)
-title('Left Beta')
-colormap jet
-box off
-pbaspect([2 1 1])
-xlabel('Time (s)')
-ylabel('Frequency (Hz)')
-colorbar
-caxis([-2 2])
-
-subplot(224)
-contourf(t,frex,zscore(fBmu,0,2),30,'linecolor','none')
-hold on
-plot([0 0],[2 50],'--','color',[0.5 0.5 0.5],'linewidth',2)
-title('Frontal Beta')
-colormap jet
-box off
-pbaspect([2 1 1])
-xlabel('Time (s)')
-ylabel('Frequency (Hz)')
-colorbar
-caxis([-2 2])
-
 
 %% Post R GAMM figures
 
@@ -267,8 +232,8 @@ rdir = append(base2,'R_exports/');
 gamm = readtable(append(rdir,'AlphaBeta_Stat_effect_curves_long.csv'));
 
 % Setup desired cluster order
-bandOrder = ["lAlpha","rAlpha","lBeta","fBeta"];
-bandNames = ["Left Alpha","Right Alpha","Left Beta","Frontal Beta"];
+bandOrder = ["Alpha","Beta"];
+bandNames = ["Alpha ROI","Beta ROI"];
 
 % Get level values and sort numerically
 lvlNum = str2double(string(gamm.Level));
@@ -288,21 +253,20 @@ monoBlue = cLightB.*(1-w) + cDarkB.*w;
 
 % Plot
 f1 = figure;
-for b = 1:4
+for b = 1:numel(bandOrder)
 
-    subplot(2,2,b)
+    subplot(numel(bandOrder),1,b)
     hold on
 
     % Get cluster rows
     idxBand = string(gamm.Band) == bandOrder(b);
 
     % Alpha panels red, beta panels blue
-    if b <= 2
-        pal = monoRed;   % lAlpha, rAlpha
+    if b == 1
+        pal = monoRed;
     else
-        pal = monoBlue;  % lBeta, fBeta
+        pal = monoBlue;
     end
-
 
     % Loop through stationarity levels
     for k = 1:numel(uLvl)
@@ -329,7 +293,7 @@ for b = 1:4
     box off
     grid off
     xlim([-0.25 0.70])
-    if b <= 2
+    if b == 1
         ylim([-1.25 0.5])
         yticks([-1:0.5:0.5])
     else
@@ -344,9 +308,8 @@ for b = 1:4
 end
 
 % One legend for all panels
-lgd = legend({'',num2str(uLvl(1),'%0.2f'),'','0','',num2str(uLvl(end),'%0.2f')});
+lgd = legend({'',num2str(uLvl(1),'%0.2f'),'',num2str(uLvl(2),'%0.2f'),'',num2str(uLvl(end),'%0.2f')});
 lgd.Title.String = 'Stationarity Quantile';
 sgtitle('Conditional Effect of Stationarity (GAMM)')
 
 % Save
-saveas(f1,append(rdir,'AlphaBeta_StatEffect_GAMM.png'))

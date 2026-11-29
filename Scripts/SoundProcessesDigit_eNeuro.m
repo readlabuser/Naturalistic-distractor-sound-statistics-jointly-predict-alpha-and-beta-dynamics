@@ -5,7 +5,7 @@
 % Written Tylor J Harlow 3/12/2026
 
 % Housekeeping
-clear 
+clear
 clc
 
 % Setup base directory
@@ -50,17 +50,18 @@ for sound = 1:length(backgrounds)
 
     % Process envelope spectrograms
     envBank = gammatoneFilterBank([0 250],20,'SampleRate',500);
-    fenv = []; benv = [];
+    fenv = []; benv = []; benvFull = cell(1,size(fspec,2));
     for f = 1:size(fspec,2)
-        fenv = cat(2,fenv,reshape(mTRFenvelope(envBank(fspec(:,f)),500,500)',[],20));
-        benv = cat(2,benv,reshape(mTRFenvelope(envBank(bspec(:,f)),500,500)',[],20));
+        reset(envBank); fenv = cat(2,fenv,reshape(mTRFenvelope(envBank(fspec(:,f)),500,500)',[],20));
+        reset(envBank); benv = cat(2,benv,reshape(mTRFenvelope(envBank(bspec(:,f)),500,500)',[],20));
+        reset(envBank); benvFull{f} = abs(envBank(bspec(:,f)));
     end
 
     % Unpack triggers
     trig = round(resample(fin(:,2),500,Fs));
     trig = diff([0; trig > 0]);
     trig = double(trig == 1);
-    trig(1:round(0.5 * 500)) = 0;  
+    trig(1:round(0.5 * 500)) = 0;
 
     % Define relevant time windows
     win = round([-0.3 0.3] * 500);
@@ -75,8 +76,8 @@ for sound = 1:length(backgrounds)
         seg = onoff(digit,1):onoff(digit,2);
 
         % Concatenate sounds
-        fore = cat(2,fspec(seg,:),fenv(seg,:));
-        back = cat(2,bspec(seg,:),benv(seg,:));
+        fore = (cat(2,fspec(seg,:),fenv(seg,:)));
+        back = (cat(2,bspec(seg,:),benv(seg,:)));
 
         % Wasserstein distance measures
         S1 = cov(fore);
@@ -92,18 +93,19 @@ for sound = 1:length(backgrounds)
         w(sound,digit) = sqrt(max(norm(m1 - m2)^2 + trace(S),0));
 
         % Quantify background sound variability, McDermott
-        wins = round(1000 .* [0.1 0.2 0.3]);
+        wins = round(500 .* [0.1 0.2 0.3]);
         factor = round(wins / 2);
         for win = 1:length(wins)
 
             nW = round((length(seg) - wins(win)) / factor(win));
-            indices = 1:factor(win):length(seg) - wins(win);
+            indices = seg(1):factor(win):seg(end) - wins(win);
+            u = []; sig = []; gam = [];
             for idx = 1:nW
                 % Get summary stats from sliding window
-                u(:,idx) = mean(bspec(idx:idx + wins(win),:));
-                sig(:,:,idx) = cov(bspec(idx:idx + wins(win),:));
+                u(:,idx) = mean(bspec(indices(idx):indices(idx) + wins(win),:));
+                sig(:,:,idx) = cov(bspec(indices(idx):indices(idx) + wins(win),:));
                 for f = 1:size(fspec,2)
-                    gam(f,:,idx) = mean(abs(envBank(bspec(idx:idx + wins(win),f))));
+                    gam(f,:,idx) = mean(benvFull{f}(indices(idx):indices(idx) + wins(win),:));
                 end
             end
 
@@ -116,6 +118,7 @@ for sound = 1:length(backgrounds)
             lmu(sound,digit,win) = mean(smu(:,win));
             lsig(sound,digit,win) = mean(ssig(:,:,win),[1 2]);
             lgam(sound,digit,win) = mean(sgam(:,:,win),[1 2]);
+
         end
     end
 
@@ -124,7 +127,7 @@ for sound = 1:length(backgrounds)
 end
 
 % Save file
-save('./preprocessed2/SoundStatsDigit_eNeuroSupplement.mat','-v7.3')
+save('./preprocessed2/SoundStatsDigit.mat','-v7.3')
 
 %% Post process
 % Load file
@@ -146,12 +149,12 @@ u = unique(type);
 labels = {'Babble','Factory','Fire','Freeway','Water','WN'};
 for i = 1:length(u)
     % Compress
-    dists(:,i) = m(find(type == u(i)));
-    stat(:,i) = v(find(type == u(i)));
+    mi = m(type == u(i), :); vi = v(type == u(i), :);
+    dists(:,i) = mi(:);
+    stat(:,i) = vi(:);
 end
 
-save('DistancesDigit_eNeuro.mat','m','v','type')
-
+save('./preprocessed2/DistancesDigit_eNeuro.mat','m','v','type')
 
 %% Figures
 f0 = figure;
@@ -169,7 +172,6 @@ legend(labels)
 grid on
 box off
 
-
 % Updated stationarity plot
 % Get density fit
 x = -4.5:0.01:4.5;
@@ -178,22 +180,22 @@ for sound = 1:size(dists,2)
     pd          = fitdist(stat(:,sound),'kernel');
     fit(sound,:)= pdf(pd,x);
 end
-Y = fit ./ sum(fit,2);                 
+Y = fit ./ sum(fit,2);
 
 % Plot using a sqrt visual scale without changing reported units
-plot(-x, sqrt(Y), 'LineWidth', 2);    
+plot(-x, sqrt(Y), 'LineWidth', 2);
 hold on
 
 % Setup histogram and grab colors
-dx      = mean(diff(x));              
-edges   = -4.5:0.15:4.5;             
+dx      = mean(diff(x));
+edges   = -4.5:0.15:4.5;
 centers = edges(1:end-1) + diff(edges)/2;
-ax = gca; co = ax.ColorOrder;          
+ax = gca; co = ax.ColorOrder;
 
 % Plot histogram re-scaled to density plot
 for s = 1:size(dists,2)
-    H_pdf = histcounts(-stat(:,s), edges, 'Normalization','pdf'); 
-    H_Y   = H_pdf * dx;                                          
+    H_pdf = histcounts(-stat(:,s), edges, 'Normalization','pdf');
+    H_Y   = H_pdf * dx;
     bar(centers, sqrt(H_Y), 1.0, ...
         'FaceColor', co(mod(s-1,size(co,1))+1,:), ...
         'FaceAlpha', 0.20, ...
@@ -204,25 +206,23 @@ end
 % Lines in front
 uistack(findobj(ax,'Type','line'),'top');
 
-% Rescale axes 
-ymax   = max(Y(:));   
+% Rescale axes
+ymax   = max(Y(:));
 nice = [0 0.005 0.01 0.02 0.05 0.1 0.2 0.5 1];
-tickLin = nice;    
-if numel(tickLin) < 3                
+tickLin = nice;
+if numel(tickLin) < 3
     tickLin = linspace(0, ymax, 5);
 end
-tickPos = sqrt(nice);             
+tickPos = sqrt(nice);
 set(gca, 'YTick', tickPos, ...
          'YTickLabel', compose('%.3g', tickLin));
-ylim([0 sqrt(0.1)])                
+ylim([0 sqrt(0.1)])
 
 % Labels and Other fun stuff
 xlim([-4.5 1.5])
 xticks([-4.5:0.5:1.5])
-ylabel('Probability density')         
+ylabel('Probability density')
 xlabel('Stationarity (z-score)')
 pbaspect([1.68 1 1]); box off
 legend(labels)
 title('Stationarity by Sound Category')
-
-

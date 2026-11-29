@@ -2,34 +2,33 @@
 % "Naturalistic distractor sound statistics jointly shape alpha and beta dynamics, evoked response potentials, and speech-in-noise task performance"
 % Tylor J Harlow, Laila Almotwaly, Akshat Viswanath, James Chrobak, Heather L. Read
 %
-% Written Tylor J Harlow 3/12/2026
+% Written Tylor J Harlow 3/12/2026 and Laila Almotwaly 11/29/2026
 
 % Housekeeping
 clear
 clc
 
 % Set directory bases
-base = './data2/';          % Change "data" to "data2" to process longer ISI recordings
-base2 = './preprocessed2/'; % Same here
+base = './data2/';
+base2 = './preprocessed2/';
 
 % Grab files of interest
 basedir = append(base2,'final/');
 files = dir(basedir);
-files = files(4:end); % CHANGE LATER TO ADD OTHER FILES
+files = files(3:end);
 
 % Get list of subject IDs & dates
 names = cell2mat({files.name}.');
-% dates = names(:,11:16);
 IDs = names(:,1:7);
 
 % Get excluded indices
-ex = [];
-inc = setdiff(1:size(IDs,1),ex);
+load(fullfile(base2,'Exclude.mat'))
+inc = setdiff(1:size(IDs,1),exclude);
 IDs = IDs(inc,:);
 
 % Prep parallel pool
 nWrkrs = 8;
- 
+
 %% Process all data
 
 % Intiialize group data structure
@@ -37,7 +36,7 @@ trfGED = struct();
 
 % Loop through participants
 for sub = 1:length(IDs)
-    
+
     % Load dataset %
     % Loop ID
     fprintf('Running %s...\n',IDs(sub,:))
@@ -50,85 +49,138 @@ for sub = 1:length(IDs)
     str = sprintf(append(base2,'postGEIG/%s.mat'),data(1).ID);
     load(str);
 
-    % Get model predictions
-    foreDs = cellfun(@(X) X(:,3), stackDs, 'UniformOutput', false);
-    fPred = mTRFpredict(foreDs,eegDs,fore);
+    % Get foreground-only model predictions.
+    foreOnly = stackDs;
+    for tr = 1:numel(foreOnly)
+        foreOnly{tr}(:, 1) = 0;
+        wFore = squeeze(mdl.w(2, :, :)).';
+    end
+    fPred = mTRFpredict(foreOnly, eegDs, mdl);
 
-    % Cross varidation (train: 70%, test: 30%)
     nT = length(fPred);
-    crossval = 0;
-    if crossval
-        cv = cvpartition(1:nT,'HoldOut',0.2);
-        train = setdiff(1:nT,cv.test);
-        test = cv.test;
-    else
-        train = 1:nT;
-        test = 1:nT;
+    C  = size(eegDs{1}, 2);
+
+    T_min = min(cellfun(@(x) size(x,1), eegDs));
+    eegT  = zeros(nT, C, T_min);
+    foreT = zeros(nT, C, T_min);
+    for tr = 1:nT
+        eegT(tr,:,:)  = eegDs{tr}(1:T_min,:).';
+        foreT(tr,:,:) = fPred{tr}(1:T_min,:).';
     end
 
-    % Build S and R from held-out ŷ_fg and residuals
-    C = size(eegDs{1}, 2);
-    S = zeros(C,C,nT); R = zeros(C,C,nT);
-    parfor (tr = 1:nT, nWrkrs)
+    % Build ged params
+    params.thresh = 2.31;
+    params.gamma  = 1e-2;
+    [V, L, Af, muS, muR] = ged(foreT, eegT, params);
 
-        % Grab trial data
-        X = eegDs{train(tr)};  
-        Y = fPred{train(tr)}; 
+    K      = 5;
+    rng(sub);
+    cvp    = cvpartition(nT, 'KFold', K);
+    r2     = nan(K, 1);
+    foldId = nan(nT, 1);
+    for k = 1:K
+        trIdx = training(cvp, k);
+        teIdx = test(cvp, k);
+        foldId(teIdx) = k;
 
-        % Get signal and reference covariance matrices
-        S(:,:,tr) = (Y.' * Y ) / (size(Y,1) - 1);
-        R(:,:,tr) = (X.' * X ) / (size(X,1) - 1);
+        % Independent GEDs on the two partitions
+        [Va, ~, ~, muSa, ~] = ged(foreT(trIdx,:,:), eegT(trIdx,:,:), params);
+        [Vb, ~, ~, muSb, ~] = ged(foreT(teIdx,:,:), eegT(teIdx,:,:), params);
 
+        map_a = (Va(:,1)' * muSa).';
+        map_b = (Vb(:,1)' * muSb).';
+
+        r2(k) = corr(map_a, map_b)^2;
     end
 
-    % Get means
-    Smu = squeeze(mean(S,3));
-    Rmu = squeeze(mean(R,3));
+    proj  = (wFore.' * V(:,1)).';
+    tLag  = mdl.t;
 
-    % Get normalized distances
-    Sd = zscore(pdist2(Smu(:)',reshape(S,[],nT)'));
-    Rd = zscore(pdist2(Rmu(:)',reshape(R,[],nT)'));
+    trfGED(sub).S       = muS;
+    trfGED(sub).R       = muR;
+    trfGED(sub).V       = V;
+    trfGED(sub).map     = V(:,1)' * muS;
+    trfGED(sub).proj    = proj;
+    trfGED(sub).erp     = wFore;
+    trfGED(sub).t       = tLag;
+    trfGED(sub).foldId  = foldId;
+    trfGED(sub).r2      = r2;
+    trfGED(sub).r2mean  = mean(r2);
+    trfGED(sub).filp    = 0;
 
-    % Truncate & remove
-    thresh = 2.721;
-    Sidx = find(abs(Sd) > thresh);
-    Ridx = find(abs(Rd) > thresh);
-    S(:,:,Sidx) = [];
-    R(:,:,Ridx) = [];
-
-    % Updated mean
-    Smu = squeeze(mean(S,3));
-    Rmu = squeeze(mean(R,3));
-
-    % Shrinkage
-    gamma = 1e-2;
-    shrink = @(C) C*(1-gamma) + gamma*mean(eig(C))*eye(size(C));
-
-    % GED
-    [V,D] = eigs(Smu,shrink(Rmu),1,'largestabs');
-    V = V ./ vecnorm(V);
-
-    % Buildoutput structure
-    trfGED(sub).S = Smu;
-    trfGED(sub).R = Rmu;
-    trfGED(sub).V = V;
-    trfGED(sub).map = V' * Smu;
-    trfGED(sub).train = train;
-    trfGED(sub).test = test;
-    trfGED(sub).filp = 0;
-    
+    fprintf('  nT=%d, T_min=%d, mean R^2(5-fold) = %.3f\n', nT, T_min, mean(r2));
 end
 
-% Reloop & orient vectors and means to the group average
-mu = mean(cat(1,trfGED(:).map))';
-for sub = 1:length(trfGED)
-    smap = trfGED(sub).map(:);
-    if corr(smap,mu) < 0
-        trfGED(sub).map = -trfGED(sub).map;
-        trfGED(sub).V = -trfGED(sub).V;
-        trfGED(sub).filp = 1;
+nSub = numel(trfGED);
+C    = numel(trfGED(1).map);
+
+% Load channel locations
+load('Chanlocs.mat')
+
+iCz = find(strcmpi({chanlocs.labels}, 'Cz'), 1); assert(~isempty(iCz), 'no Cz in Chanlocs.mat');
+muMap = groupMapSign(cat(1, trfGED(:).map), iCz);
+
+for s = 1:nSub
+    V_s   = trfGED(s).V;
+    Smu_s = trfGED(s).S;
+    erp_s = trfGED(s).erp;
+
+    map_1  = V_s(:,1).' * Smu_s;
+    proj_1 = (erp_s.' * V_s(:,1)).';
+
+    r = corr(map_1.', muMap.');
+    flipS = (r < 0);
+    if flipS
+        map_1  = -map_1;
+        proj_1 = -proj_1;
+        trfGED(s).V(:,1) = -trfGED(s).V(:,1);
     end
+
+    trfGED(s).map   = map_1;
+    trfGED(s).proj  = proj_1;
+    trfGED(s).bestR = abs(r);
+    trfGED(s).filp  = double(flipS);
 end
 
-% Save group structure
-save('./preprocessed2/GEDbyTRF_eNeuro.mat','trfGED','-v7.3')
+fprintf('Topographic match: mean=%.3f, min=%.3f\n', ...
+        mean([trfGED.bestR]), min([trfGED.bestR]));
+
+projAll = cat(1, trfGED(:).proj);
+tAxis   = trfGED(1).t;
+projMu  = mean(projAll, 1);
+projSE  = std(projAll, 0, 1) ./ sqrt(size(projAll,1));
+
+save(fullfile(base2,'/GEDbyTRF_eNeuro.mat'), ...
+    'trfGED','projAll','projMu','projSE','tAxis','-v7.3')
+
+%% Figures
+
+% Group-mean aligned TRF (mean ± SEM)
+figure()
+fill([tAxis fliplr(tAxis)], [projMu+projSE fliplr(projMu-projSE)], ...
+     [0 0.4470 0.7410], 'EdgeColor','none', 'FaceAlpha', 0.3); hold on
+plot(tAxis, projMu, 'LineWidth', 2, 'Color', [0 0.4470 0.7410])
+xline(0,'k--'); yline(0,'k:')
+xlabel('Lag (ms)'); ylabel('GED-projected TRF amplitude')
+title(sprintf('Group-mean aligned TRF (n=%d, first component)', size(projAll,1)))
+box off
+
+mapAll   = cat(1, trfGED(:).map);
+mapGroup = mean(zscore(mapAll,[],2), 1);
+
+figure()
+topoplot(zscore(mapGroup), chanlocs, 'electrodes','on','plotrad',0.65); hold on
+colormap(bwr())
+title(sprintf('Aligned topography (n = %d)', size(mapAll,1)))
+
+r2kfold = [trfGED.r2mean].';
+r2grp   = [trfGED.bestR].'.^2;
+
+figure()
+al_goodplot([r2kfold, r2grp], [1 2], 0.5, ...
+    [0 0.4470 0.7410; 0.6350 0.0780 0.1840], 'left', [], [], 0.15);
+xticks([1 2]); xticklabels({'K-fold','Group mean'})
+ylabel('R^2'); ylim([0 1])
+title('Topographic consistency')
+box off
+xlim([0.5 2.5])

@@ -13,13 +13,13 @@ The project combines a naturalistic speech-in-noise task with 64-channel EEG to 
 
 This repository is organized around two main folders:
 
-- `eNeuro Scripts/` — contains major analysis scripts (MATLAB + R)
-- `eNeuro utils/` — helper functions used by analysis scripts
+- `Scripts/` — contains major analysis scripts (MATLAB + R)
+- `utils/` — helper functions used by analysis scripts
 
 Raw and preprocessed participant data are not currently included in this repository.  
 For access, contact: **tylor.harlow@uconn.edu and laila.almotwaly@uconn.edu**
 
-## `eNeuro Scripts` (current files)
+## `Scripts` (current files)
 
 ### Preprocessing and Quality Check
 
@@ -27,16 +27,16 @@ For access, contact: **tylor.harlow@uconn.edu and laila.almotwaly@uconn.edu**
 |---|---|
 | `ProcessEEG_eNeuro.m` | Loads raw EEG, applies referencing/filtering/ICA setup, and saves cleaned subject files. |
 | `CleanICA_eNeuro.m` | Runs ICLabel-based component rejection and finalizes ICA-cleaned datasets. |
-| `CheckAlignment_eNeuro.m` | Verifies behavioral trial indices vs usable EEG trials and exports alignment summaries. (`p3dBdatasummary.mat/.csv`). |
+| `CheckAlignment_eNeuro.m` | Verifies behavioral trial indices vs usable EEG trials, exports alignment summaries (`p3dBdatasummary.mat/.csv`) and the list of excluded participants (`Exclude.mat`). |
 
 ### Sound statistics and behavior
 
 | Script | Purpose |
 |---|---|
-| `SoundProcesses_eNeuro.m` | Computes trial-level cosine-similarity and stationarity-style sound statistics from full foreground/background sounds. |
 | `SoundProcessesDigit_eNeuro.m` | Computes digit-window sound statistics for digit-level analyses. |
 | `FindOutliers_eNeuro.m` | Computes per-subject/per-condition behavioral performance, performs outlier screening. |
-| `PerformanceBinomialRegressionDigit_eNeuro.m` | Fits digit-level binomial mixed-effects model linking performance to sound statistics. |
+| `PerformanceBinomialRegressionDigit_eNeuro.m` | Fits digit-level binomial mixed-effects models linking performance to stationarity and cosine similarity (random effects simplified in a fixed order). |
+| `StationarityDistribution_eNeuro.m` | Plots the stationarity distribution of each background sound category. |
 
 ### TRF + GED pipeline
 
@@ -47,19 +47,24 @@ For access, contact: **tylor.harlow@uconn.edu and laila.almotwaly@uconn.edu**
 | `GEDbyTRF_eNeuro.m` | Performs TRF-informed generalized eigendecomposition (GED) to derive subject spatial filters/components. |
 | `GEDbyTRFspectrograms_eNeuro.m` | Projects data through GED component and computes evoked/induced time-frequency summaries. |
 | `BuildTRFgamm_eNeuro.m` | Builds long-format trial-time tablefor GAMM analyses of GED-projected TRF responses. |
-| `UpdatedTRFGAMM_eNeuro.R` | Fits GAMMs for GED-TRF time courses and exports fitted curves, PPC diagnostics, and model-summary CSVs. |
+| `UpdatedTRFGAMM_eNeuro.R` | Fits GAMMs for GED-TRF time courses (stationarity; stationarity + cosine similarity), runs item-level shuffle tests, and exports fitted curves, simultaneous bands, PPC diagnostics, and model-summary CSVs. |
+| `TRFShuffleNull_eNeuro.m` | Permutation null for the mTRF LOOCV correlation (shuffled EEG/stimulus pairing). |
+| `TRFFigure_eNeuro.m` | Plots foreground and background mTRFs, LOOCV accuracy against the null, inter-subject consistency and topographies. |
 | `PlotTRFs_eNeuro.asv` | Generate resulting figures from TRF analyses. |
 
 ### Alpha/Beta spectral and trial-level modeling
 
 | Script | Purpose |
 |---|---|
-| `AlphaBetaFOOOF2win_eNeuro.m` | Computes multitaper spectra, removes aperiodic structure with FOOOF, and identifies alpha/beta electrode clusters across time windows. |
-| `ClusterSpectrograms_eNeuro.m` | Extracts cluster-based alpha/beta time-frequency features.|
-| `AlphaBetaGAMM_eNeuro.R` | Fits GAMMs for cluster-level alpha/beta trajectories vs stationarity, exports prediction/model-comparison tables. |
-| `ERDtoN300_eNeuro.m` | Extracts single-trial left alpha/beta ERD and GED-derived N300 metrics, then fits mixed-effects regressions. |
+| `AlphaBetaFOOOF2win_eNeuro.m` | Computes multitaper spectra, removes aperiodic structure with FOOOF (also saving the aperiodic exponent), and identifies alpha/beta electrode clusters across time windows. |
+| `PeriodicTopographies_eNeuro.m` | Plots periodic alpha and beta power and the aperiodic exponent per window. |
+| `PeriodicSpectraWindows_eNeuro.m` | Plots periodic spectra and the window comparison for the left alpha, right alpha and central beta clusters. |
+| `ClusterSpectrograms_eNeuro.m` | Extracts cluster-based time-frequency features for left and right alpha (midline electrodes excluded) and central beta.|
+| `AlphaBetaGAMM_eNeuro.R` | Fits GAMMs for left alpha, right alpha and central beta trajectories vs stationarity, runs item-level shuffle tests, exports prediction/model-comparison tables. |
+| `GAMMFigures_eNeuro.m` | Plots the behavioral model curves and the alpha/beta and GED-TRF GAMM results. |
+| `ERDtoN300_eNeuro.m` | Extracts digit-level alpha (left and right clusters), central beta and GED-derived N300 metrics, then fits mixed-effects regressions. |
 
-## `eNeuro utils` (current files)
+## `utils` (current files)
 
 ### Core utility functions
 
@@ -76,6 +81,14 @@ For access, contact: **tylor.harlow@uconn.edu and laila.almotwaly@uconn.edu**
 | `processSNRTrials.m` | Parses behavioral files and computes trial- or digit-level correctness indices. |
 | `GetGoodTrials.m` | Identifies usable vs missing/artifact-contaminated trials. |
 | `npperm.m` | Non-parametric permutation testing helper for time-series comparisons. |
+| `digitEpochMap.m` | Maps good trials to their digit epochs by marker. |
+| `trfFilter.m` | Returns a subject's TRF-GED spatial filter in microvolt units. |
+| `keepIncluded.m` | Keeps the files of included participants. |
+| `groupMapSign.m` | Sign-free group map for aligning participants' GED maps. |
+| `fitSimplify.m` | Fits a (G)LME and simplifies its random effects in a fixed order. |
+| `al_goodplot.m` | Violin and box plots of data distributions. |
+| `itemperm.R` | Item-level shuffle test, tested window and band time grid for the GAMM analyses. |
+| `pfigs.R` | Plots of GAMM effect curves and shuffle-test t curves. |
 
 ### Utility data/support files
 | File | Purpose |

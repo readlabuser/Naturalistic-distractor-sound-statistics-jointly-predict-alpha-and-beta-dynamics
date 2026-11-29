@@ -9,26 +9,24 @@ clear
 clc
 
 % Set directory bases
-base = './data2/';          % Change "data" to "data2" to process longer ISI recordings
-base2 = './preprocessed2/'; % Same here
+base = './data2/';
+base2 = './preprocessed2/';
 
 % Grab files of interest
 basedir = append(base2,'final/');
 files = dir(basedir);
-files = files(4:end); % CHANGE LATER TO ADD OTHER FILES
+files = files(3:end);
 
 % Get list of subject IDs & dates
 names = cell2mat({files.name}.');
-% dates = names(:,11:16);
 IDs = names(:,1:7);
 
-% Get excluded indices
-ex = [];
+% % Get excluded indices
+load(fullfile(base2,'Exclude.mat'))
 
-% Get reduced 
-inc = setdiff(1:size(IDs,1),ex);
+% Get reduced
+inc = setdiff(1:size(IDs,1),exclude);
 IDs = IDs(inc,:);
-% dates = dates(inc,:);
 
 %% Grab ERPS
 
@@ -54,59 +52,21 @@ for sub = 1:length(IDs)
     fprintf('Running %s...\n',IDs(sub,:))
 
     % Grab temporal response functions
-    t = fore.t;
-    bTRF(sub,:,:) = back.w(1,:,:) ;
-    fTRF(sub,:,:) = fore.w(1,:,:) ;
-
-        % Keep chanlocs once
-    if sub == 1
-        chanlocs0 = chanlocs;
-        nCh = size(back.w,3);
-        bBias = nan(nSub,nCh);
-        fBias = nan(nSub,nCh);
-    end
-
-    % Grab temporal response functions
-    t = fore.t;
-    bTRF(sub,:,:) = back.w(1,:,:) ;
-    fTRF(sub,:,:) = fore.w(1,:,:) ;
+    t = mdl.t;
+    bTRF(sub,:,:) = mdl.w(1,:,:) ;
+    fTRF(sub,:,:) = mdl.w(2,:,:) ;
 
     % Get LOOCV correlations at selected lambda (if saved in file)
-    if exist('statsb','var') && exist('lambdas','var') && exist('lambdab','var') ...
-            && isfield(statsb,'r')
-        lb = lambdab(sub);
+    if exist('statsStack','var') && exist('lambdas','var') && exist('lambdaStack','var') ...
+            && isfield(statsStack,'r')
+        lb = lambdaStack(sub);
         if numel(lb) > 1
             lb = lb(find(lb>0,1,'first'));
         end
         [~,iLb] = min(abs(lambdas - lb));
-        rb = squeeze(statsb.r(:,iLb,:));
-        rLOOb(sub) = mean(rb(:),'omitnan');
+        rb = squeeze(statsStack.r(:,iLb,:));
+        rLOOStack(sub) = mean(rb(:),'omitnan');
     end
-
-    if exist('statsf','var') && exist('lambdas','var') && exist('lambdaf','var') ...
-            && isfield(statsf,'r')
-        lf = lambdaf(sub);
-        if numel(lf) > 1
-            lf = lf(find(lf>0,1,'first'));
-        end
-        [~,iLf] = min(abs(lambdas - lf));
-        rf = squeeze(statsf.r(:,iLf,:));
-        rLOOf(sub) = mean(rf(:),'omitnan');
-    end
-
-    % Grab bias terms for topographic maps
-    if isfield(back,'b')
-        bBias(sub,:) = reshape(back.b,1,[]);
-    elseif isfield(back,'bias')
-        bBias(sub,:) = reshape(back.bias,1,[]);
-    end
-
-    if isfield(fore,'b')
-        fBias(sub,:) = reshape(fore.b,1,[]);
-    elseif isfield(fore,'bias')
-        fBias(sub,:) = reshape(fore.bias,1,[]);
-    end
-
 
 end
 
@@ -132,7 +92,6 @@ if gfp
     seBTRF = [muBTRF + seBTRF , fliplr(muBTRF - seBTRF)];
     seFTRF = [muFTRF + seFTRF , fliplr(muFTRF - seFTRF)];
 
-
 else
 
     % Get mean temporal response functions
@@ -150,8 +109,8 @@ end
 
 %% Figures
 % Basic colors
-color = [0.0000 0.4470 0.7410;  % Blue
-         0.6350 0.0780 0.1840]; % Red
+color = [0.0000 0.4470 0.7410;
+         0.6350 0.0780 0.1840];
 
 f0 = figure;
 data(1).fs = 1;
@@ -165,12 +124,10 @@ box off
 grid off
 pbaspect([2 1 1])
 xlim([-200 500])
-% ylim([-0.1 0.1])
 xlabel('Time (ms)')
 
 ylabel('Magnitude (a.u.)')
 title('Background TRFs C3 (1 - 15 Hz)')
-% set(gca,'fontsize',14)
 
 % Foreground TRF
 f1 = figure;
@@ -182,13 +139,10 @@ fill([t fliplr(t)],(seFTRF) ./ data(1).fs,color(2,:),'FaceAlpha',0.3,'EdgeColor'
 box off
 grid off
 xlim([-200 500])
-% ylim([-0.05 0.05])
 pbaspect([2 1 1])
 xlabel('Time (ms)')
 ylabel('Magnitude (a.u.)')
 title('Foreground TRFs C3 (1 - 15 Hz)')
-% set(gca,'fontsize',14)
-
 
 %% LOOCV histograms (separate background and foreground)
 
@@ -197,23 +151,23 @@ rb = rLOOb(isfinite(rLOOb));
 rf = rLOOf(isfinite(rLOOf));
 
 % Shared x range for comparability
-allr = [rb; rf];
+allr = [rLOOStack];
 pad  = 0.08 * range(allr);
 if pad == 0, pad = 0.01; end
-x    = linspace(min(allr)-pad, max(allr)+pad, 500);
+x    = linspace(0, 0.2, 500);
 dx   = mean(diff(x));
 edges   = linspace(min(allr)-pad, max(allr)+pad, 20);
 centers = edges(1:end-1) + diff(edges)/2;
 
-%% Background LOOCV distribution
+%% Stacked-model LOOCV distribution
 
 % Kernel density fit
-pdB = fitdist(rb,'kernel');
+pdB = fitdist(rLOOStack','kernel');
 fitB = pdf(pdB,x);
 YB = fitB ./ sum(fitB,2);
 
 % Histogram on pdf scale -> then sqrt visual scale
-HB_pdf = histcounts(rb, edges, 'Normalization','pdf');
+HB_pdf = histcounts(rLOOStack, edges, 'Normalization','pdf');
 HB_Y   = HB_pdf * dx;
 
 f6 = figure;
@@ -236,7 +190,7 @@ set(gca,'YTick',sqrt(tickLin), ...
         'YTickLabel',compose('%.3g',tickLin));
 
 % Add mean line
-plot([mean(rb) mean(rb)], [0 sqrt(ymaxB*1.5)], '--', ...
+plot([mean(rLOOStack) mean(rLOOStack)], [0 sqrt(ymaxB*1.5)], '--', ...
      'Color', [0.5 0.5 0.5], 'LineWidth', 1.5)
 
 % Labels
@@ -245,72 +199,10 @@ xlim([min(x) max(x)])
 ylim([0 sqrt(0.01)])
 xlabel('LOOCV correlation (r)')
 ylabel('Probability density')
-title('Background LOOCV Correlation')
+title('Stacked Model LOOCV Correlation')
 axis square
 
 %% Foreground LOOCV distribution
-
-% Kernel density fit
-pdF = fitdist(rf,'kernel');
-fitF = pdf(pdF,x);
-YF = fitF ./ sum(fitF,2);
-
-% Histogram on pdf scale -> then sqrt visual scale
-HF_pdf = histcounts(rf, edges, 'Normalization','pdf');
-HF_Y   = HF_pdf * dx;
-
-f7 = figure;
-plot(x, sqrt(YF), 'LineWidth', 2, 'Color', color(2,:));
-hold on
-bar(centers, sqrt(HF_Y), 1.0, ...
-    'FaceColor', color(2,:), ...
-    'FaceAlpha', 0.20, ...
-    'EdgeColor', 'none', ...
-    'HandleVisibility','off');
-
-% Axes re-scaling in original density units
-ymaxF = max([YF(:); HF_Y(:)]);
-tickLin = nice(nice <= ymaxF*1.5);
-if numel(tickLin) < 3
-    tickLin = linspace(0, ymaxF, 5);
-end
-set(gca,'YTick',sqrt(tickLin), ...
-        'YTickLabel',compose('%.3g',tickLin));
-
-% Add mean line
-plot([mean(rf) mean(rf)], [0 sqrt(ymaxF*1.5)], '--', ...
-     'Color', [0.5 0.5 0.5], 'LineWidth', 1.5)
-
-% Labels
-box off
-xlim([min(x) max(x)])
-ylim([0 sqrt(0.01)])
-xlabel('LOOCV correlation (r)')
-ylabel('Probability density')
-title('Foreground LOOCV Correlation')
-axis square
-
-%% Bias maps
-
-% Mean bias across subjects
-muBBias = mean(bBias,1,'omitnan');
-muFBias = mean(fBias,1,'omitnan');
-
-f5 = figure;
-subplot(1,2,1)
-topoplot(muBBias,chanlocs0)
-title('Background Bias Map')
-colormap jet
-colorbar
-caxis([-20 20])
-
-subplot(1,2,2)
-topoplot(muFBias,chanlocs0)
-title('Foreground Bias Map')
-colormap jet
-colorbar
-caxis([-3 3])
-
 
 %% Topographic maps
 
@@ -337,7 +229,6 @@ colormap jet
 colorbar
 caxis([-20 20])
 
-
 f3 = figure
 subplot(1,3,1)
 tIdx1 = find(t == 80);
@@ -361,9 +252,9 @@ colormap jet
 colorbar
 caxis([-6 6])
 
-
 % N1 and P2 t-tests
 tIdx1 = find(t == 70);
 [~,pn1,~,n1] = ttest((squeeze((fTRF(:,tIdx1,elec))) ./ data(1).fs),(squeeze((bTRF(:,tIdx1,elec))) ./ data(1).fs));
 [~,pp2,~,p2] = ttest(squeeze((fTRF(:,tIdx2,elec))) ./ data(1).fs,squeeze((bTRF(:,tIdx2,elec))) ./ data(1).fs);
-
+fprintf('N1 (%g ms, channel %s), foreground vs background TRF: t(%d) = %.3f, p = %.4g\n', t(tIdx1), chanlocs(elec).labels, n1.df, n1.tstat, pn1);
+fprintf('P2 (%g ms, channel %s), foreground vs background TRF: t(%d) = %.3f, p = %.4g\n', t(tIdx2), chanlocs(elec).labels, p2.df, p2.tstat, pp2);

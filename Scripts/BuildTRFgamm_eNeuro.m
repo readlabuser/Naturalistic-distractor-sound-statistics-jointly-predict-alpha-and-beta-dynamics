@@ -9,42 +9,41 @@ clear
 clc
 
 % Set directory bases
-base = './data2/';          % Change "data" to "data2" to process longer ISI recordings
-base2 = './preprocessed2/'; % Same here
+base = './data2/';
+base2 = './preprocessed2/';
 
 % Grab files of interest
 basedir = append(base2,'final/');
 files = dir(basedir);
-files = files(4:end); % CHANGE LATER TO ADD OTHER FILES
+files = files(3:end);
 
 % Get list of subject IDs & dates
 names = cell2mat({files.name}.');
-% dates = names(:,11:16);
 IDs = names(:,1:7);
 
 % Get excluded indices
-ex = [];
-inc = setdiff(1:size(IDs,1),ex);
+load(fullfile(base2,'Exclude.mat'))
+inc = setdiff(1:size(IDs,1),exclude);
 IDs = IDs(inc,:);
 
 % Load GED/TRF data
-load('./preprocessed2/GEDbyTRF_eNeuro.mat')
+load(fullfile(base2,'/GEDbyTRF_eNeuro.mat'))
 
-%% Get projections and build table 
- 
-% Initialize GAM table 
+%% Get projections and build table
+
+% Initialize GAM table
 tbl = table([],[],[],[],[],[],[],[],'VariableNames', ...
       {'Subject','Trial','Time','Correct','TRF','Stat','Dist','ARStart'});
 
 % Load sound statistics file
-load('DistancesDigit_eNeuro.mat');
+load('./preprocessed2/DistancesDigit_eNeuro.mat');
 m = m'; v = v';
-distAll = m(:);  
+distAll = m(:);
 statAll = v(:);
 
 % Loop through participants
 for sub = 1:length(IDs)
-    
+
     % Load dataset %
     % Loop ID
     tic
@@ -58,7 +57,7 @@ for sub = 1:length(IDs)
     str = sprintf(append(base2,'final/%s.mat'),data(1).ID);
     load(str,'data')
 
-    % Grab trial labels and idx for bad eeg 
+    % Grab trial labels and idx for bad eeg
     % Process correct/incorrect trials
     data(1).digit = 1;
     data(1).blocks = 1:4;
@@ -71,8 +70,8 @@ for sub = 1:length(IDs)
     load(str)
 
     % Unpack vector
-    wComp = trfGED(sub).V(:);
-    
+    wComp = trfFilter(trfGED(sub), IDs(sub,:), base2);
+
     % Filter and epoch
     data(1).filtType = "band";
     data(1).bWin = [0 3.5];
@@ -90,8 +89,7 @@ for sub = 1:length(IDs)
     goodBgAbs = goodBgAbs(tf);
 
     % Foreground indices in erpFore local space
-    goodFgAbs = reshape([3*goodBgAbs(:)-2, 3*goodBgAbs(:)-1, 3*goodBgAbs(:)].',[],1); % absolute
-    goodFgLoc = reshape([3*bgLoc(:)-2,     3*bgLoc(:)-1,     3*bgLoc(:)].',[],1);     % local
+    [goodFgLoc, goodFgAbs] = digitEpochMap(data, All, goodBgAbs);
 
     % Clip foreground
     fDat = double(data(1).erpFore);
@@ -106,7 +104,7 @@ for sub = 1:length(IDs)
 
     % Loop through trials
     parfor tr = 1:N
-        X = squeeze(fDat(:,:,tr)).';    
+        X = squeeze(fDat(:,:,tr)).';
         X = X - mean(X,1);
         y = X * wComp;
         y = y - mean(y(baseIdx));
@@ -124,7 +122,7 @@ for sub = 1:length(IDs)
 
     % Build long-format columns (trial-major with time within trial)
     subjCol  = repmat({IDs(sub,:)}, T*N, 1);
-    trialCol = repelem(goodFgAbs(:), T, 1);         
+    trialCol = repelem(goodFgAbs(:), T, 1);
     timeCol  = repmat(t(:), N, 1);
     corrCol  = repelem(double(isCorrectFg(:)), T, 1);
     trfCol   = respTRF(:);
@@ -144,18 +142,18 @@ for sub = 1:length(IDs)
 end
 
 % Save necessary data
-writetable(tbl, './preprocessed2/GEDgamByTRF_eNeuro.csv');
-save('./preprocessed2/trfGEDtable_eNeuro.mat', 'tbl', '-v7.3');
+writetable(tbl, fullfile(base2,'GEDgamByTRF_eNeuro.csv'));
+save( fullfile(base2,'GEDgamByTRF_eNeuro.mat'), 'tbl', '-v7.3');
 
 %% Topographic projection
 
-% Basic 
+% Basic
 f0 = figure;
 mu = mean(cat(1,trfGED(:).map))';
 topoplot(mu,chanlocs)
 colormap jet
 
-%% Plot GAMM time series 
+%% Plot GAMM time series
 
 % Setup directory for R exports
 rdir = append(base2,'R_exports/');
@@ -171,8 +169,8 @@ uLvl = unique(lvlNum(~isnan(lvlNum)));
 uLvl = sort(uLvl,'ascend');
 
 % Build blue -> dark blue palette
-cLight = [0.90 0.72 0.76];   
-cDark  = [0.6350 0.0780 0.1840]; 
+cLight = [0.90 0.72 0.76];
+cDark  = [0.6350 0.0780 0.1840];
 w = linspace(0,1,numel(uLvl))';
 monoBlue = cLight.*(1-w) + cDark.*w;
 
@@ -212,7 +210,6 @@ lgd = legend({'','-1.69','','0.15','','0.97'})
 lgd.Title.String = 'Stationarity Quantile';
 pbaspect([2 1 1])
 
-
 %% Plot PPC density check
 
 % Split observed and replicated curves
@@ -246,8 +243,8 @@ box off
 grid on
 xlim([-10 10])
 xticks([-10 : 5 :  10])
-ylim([0 0.15])
-yticks([0 : 0.05 :  0.15])
+ylim([0 0.2])
+yticks([0 : 0.05 :  0.2])
 xlabel('TRF (a.u.)')
 ylabel('Density')
 title('Posterior Predictive Check')

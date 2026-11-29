@@ -9,22 +9,21 @@ clear
 clc
 
 % Set directory bases
-base = './data2/';          % Change "data" to "data2" to process longer ISI recordings
-base2 = './preprocessed2/'; % Same here
+base = './data2/';
+base2 = './preprocessed2/';
 
 % Grab files of interest
 basedir = append(base2,'final/');
 files = dir(basedir);
-files = files(4:end); % CHANGE LATER TO ADD OTHER FILES
+files = files(3:end);
 
 % Get list of subject IDs & dates
 names = cell2mat({files.name}.');
-% dates = names(:,11:16);
 IDs = names(:,1:7);
 
 % Get excluded indices
-ex = [];
-inc = setdiff(1:size(IDs,1),ex);
+load(fullfile(base2,'Exclude.mat'))
+inc = setdiff(1:size(IDs,1),exclude);
 IDs = IDs(inc,:);
 
 % Load GED/TRF data
@@ -32,22 +31,22 @@ load('./preprocessed2/AlphaBetaFOOOFclusters_eNeuro.mat')
 
 % Unpack cluster indices of interest
 w1 = results(1); w2 = results(2);
-lA = intersect(w1.AlphaIDs,w1.Left);
-lB = intersect(w1.BetaIDs,w1.Left);
+lA = w1.AlphaIDs; lB = w1.BetaIDs;
+CL = load('Chanlocs.mat','chanlocs');
+lA = lA(~endsWith(lower({CL.chanlocs(lA).labels}),'z'));
 
 % Load GED/TRF data
 load('./preprocessed2/GEDbyTRF_eNeuro.mat')
 
 %% Get projections and build table
 
-% Initialize GAM table 
-tbl = table([],[],[],[],'VariableNames', ...
-    {'Subject','lAlpha','lBeta','N300'});
-
+% Initialize GAM table
+tbl = table([],[],[],[],[],[],'VariableNames', ...
+    {'Subject','Alpha','Beta','N300','Trial','Digit'});
 
 % Loop through participants
-for sub = 1:length(IDs)
-    
+for sub = 1:size(IDs,1)
+
     % Load dataset %
     % Loop ID
     tic
@@ -62,7 +61,7 @@ for sub = 1:length(IDs)
     load(str,'data');
 
     % Unpack vector
-    wComp = trfGED(sub).V(:);
+    wComp = trfFilter(trfGED(sub), IDs(sub,:), base2);
 
     % Filter and epoch
     data(1).epoch = "both";
@@ -81,8 +80,7 @@ for sub = 1:length(IDs)
     goodBgAbs = goodBgAbs(tf);
 
     % Foreground indices in erpFore local space
-    goodFgAbs = reshape([3*goodBgAbs(:)-2, 3*goodBgAbs(:)-1, 3*goodBgAbs(:)].',[],1); % absolute
-    goodFgLoc = reshape([3*bgLoc(:)-2,     3*bgLoc(:)-1,     3*bgLoc(:)].',[],1);     % local
+    [goodFgLoc, goodFgAbs] = digitEpochMap(data, All, goodBgAbs);
 
     % Clip foreground
     fDat = double(data(1).erpFore);
@@ -98,7 +96,7 @@ for sub = 1:length(IDs)
 
     % Get frequencies indices
     aidx = find(frex >= 7 & frex <= 13);
-    bidx = find(frex >= 15 & frex <= 30);
+    bidx = find(frex >= 15 & frex <= 25);
 
     % Pre projection
     C = size(fDat,1); T = size(fDat,2); N = size(fDat,3);
@@ -114,8 +112,8 @@ for sub = 1:length(IDs)
     parfor tr = 1:N
 
         % Get induced
-        X = squeeze(induced(:,:,tr));    
-        
+        X = squeeze(induced(:,:,tr));
+
         % Transform
         tmp = wavecwt(X', data(1).fs, frange, ncycles, nsteps,'lin');
 
@@ -126,7 +124,7 @@ for sub = 1:length(IDs)
         resplb = resplb - mean(resplb(baseIdx));
 
         % Get foreground response
-        X = squeeze(fDat(:,:,tr)).';    
+        X = squeeze(fDat(:,:,tr)).';
         X = X - mean(X,1);
         y = X * wComp;
         y = y - mean(y(baseIdx));
@@ -134,7 +132,7 @@ for sub = 1:length(IDs)
         % Snatch responses of interest
         LA(tr) = mean(respla(aWin));
         LB(tr) = mean(resplb(bWin));
-        N3(tr) = mean(y(nWin))
+        N3(tr) = mean(y(nWin));
 
     end
 
@@ -142,8 +140,10 @@ for sub = 1:length(IDs)
     subjCol  = repmat({IDs(sub,:)}, N, 1);
 
     % Export table
-    smltbl = table(subjCol,LA(:),LB(:),N3(:), ...
-        'VariableNames', {'Subject','lAlpha','lBeta','N300'});
+    trialCol = ceil(goodFgAbs(:)/3);
+    digitCol = mod(goodFgAbs(:)-1, 3) + 1;
+    smltbl = table(subjCol,LA(:),LB(:),N3(:),trialCol,digitCol, ...
+        'VariableNames', {'Subject','Alpha','Beta','N300','Trial','Digit'});
     tbl = [tbl; smltbl];
 
 end
@@ -158,8 +158,11 @@ save('./preprocessed2/AlphaBetaN300_eNeuro.mat','-v7.3')
 tbl.Subject = categorical(tbl.Subject);
 
 % Formulas
-f1 = 'N300 ~ 1 + lBeta + (1|Subject)';
-f2 = 'lAlpha ~ 1 + N300 + (1|Subject)';
+tbl.Trial = categorical(tbl.Trial);
+tbl.zBeta = (tbl.Beta - mean(tbl.Beta,'omitnan')) ./ std(tbl.Beta,'omitnan');
+tbl.zN300 = (tbl.N300 - mean(tbl.N300,'omitnan')) ./ std(tbl.N300,'omitnan');
+f1 = 'N300 ~ 1 + Digit + zBeta + (1|Subject) + (1|Trial)';
+f2 = 'Alpha ~ 1 + Digit + zN300 + zBeta + (1|Subject) + (1|Trial)';
 
 % Fit GLME models with Gaussian identity
 mdl1 = fitglme(tbl, f1, ...
@@ -171,3 +174,19 @@ mdl2 = fitglme(tbl, f2, ...
     'Distribution','Normal', ...
     'Link','identity', ...
     'FitMethod','Laplace');
+
+fprintf('\n===== REPRODUCTION (eNeuro Table 4 models, original fixed windows) =====\n');
+disp(mdl1); disp(mdl2)
+
+T4 = table();
+for m = {mdl1, mdl2}
+    c = m{1}.Coefficients; ci = coefCI(m{1});
+    for k = 2:numel(c.Name)
+        T4 = [T4; {string(m{1}.ResponseName), string(c.Name{k}), c.Estimate(k), ci(k,1), ci(k,2), ...
+            c.tStat(k), c.pValue(k), m{1}.ModelCriterion.AIC, m{1}.ModelCriterion.BIC}]; %#ok<AGROW>
+    end
+end
+T4.Properties.VariableNames = {'Outcome','Predictor','Estimate','CI_low','CI_high','t','p','AIC','BIC'};
+disp(T4);
+
+save('./preprocessed2/AlphaBetaN300_eNeuro_models.mat','mdl1','mdl2','T4','-v7.3')

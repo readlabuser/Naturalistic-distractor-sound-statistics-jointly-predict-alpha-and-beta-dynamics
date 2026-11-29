@@ -9,27 +9,27 @@ clear
 clc
 
 % Set directory bases
-base = './data2/';          % Change "data" to "data2" to process longer ISI recordings
-base2 = './preprocessed2/'; % Same here
+base = './data2/';
+base2 = './preprocessed2/';
 
 % Grab files of interest
-basedir = append(base,'behavior/');  
+basedir = append(base,'behavior/');
 files = dir(basedir);
-files = files(4:end);
+files = files(3:end);
 
 % Remove
-% ex = [1 2 3 13 15];
-% files = files(setdiff(1:length(files),ex));
 
 % Get list of subject IDs & dates
 names = cell2mat({files.name}.');
 dates = names(:,11:16);
 IDs = names(:,3:9);
 
+cleanedDir = append(base2,'final/');
+keep = false(size(IDs,1),1);
 
 %% Section 0 Setup parameters & load data
 
-for j = 1 :length(IDs)
+for j = 1 :size(IDs,1)
 
 % Subject started with timer
 tic
@@ -65,8 +65,7 @@ end
 str = sprintf(append(base2,'cleaned/%s.mat'),data(1).ID);
 save(str,'data','-v7.3');
 
-% Where are we?   
+% Where are we?
 fprintf('Done in %0.2f \n',toc)
 
 end
-

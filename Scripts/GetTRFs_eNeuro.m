@@ -8,30 +8,34 @@
 clear
 clc
 
-% Set directory bases 
-base = './data2/';          % Change "data" to "data2" to process longer ISI recordings
-base2 = './preprocessed2/'; % Same here
+% Set directory bases
+base = './data2/';
+base2 = './preprocessed2/';
+
+% SOund directory
+directory = './sounds/CRCNSProject-main/Psychoacoustics/SoundParadigms/SNR_BackSounds_v3/';
 
 % Grab files of interest
 basedir = append(base2,'final/');
 files = dir(basedir);
-files = files(4:end);
+files = files(3:end);
 
 % Get list of subject IDs & dates
 names = cell2mat({files.name}.');
-% dates = names(:,11:16);
 IDs = names(:,1:7);
 
 % Get excluded indices
-ex = [];
-inc = setdiff(1:size(IDs,1),ex);
+load(fullfile(base2,'Exclude.mat'))
+
+% Get reduced
+inc = setdiff(1:size(IDs,1),exclude);
 IDs = IDs(inc,:);
 
 %% Section 0 Load Data
 for sub = 1:size(IDs,1)
 
 % Set dataset to clean
-tic
+timer = tic;
 data = initialize();
 data(1).ID = IDs(sub,:);
 
@@ -74,7 +78,6 @@ back = data(1).erpBack;
 n = size(back,3);
 
 % Setup base directory
-directory = './sounds/CRCNSProject-main/Psychoacoustics/SoundParadigms/SNR_BackSounds_v3/';
 foregrounds = genpath(sprintf('%sforesounds/',directory));
 backgrounds = genpath(sprintf('%sbacksounds/',directory));
 finalsounds = genpath(sprintf('%sfinalsounds/',directory));
@@ -84,7 +87,7 @@ finalsounds = strsplit(finalsounds,':')'; finalsounds = dir(finalsounds{1});
 
 % Grab bad trials
 [All,Bad,~] = GetGoodTrials(data);
-good = setdiff(All,Bad);  % actually remove artifact trials
+good = setdiff(All,Bad);
 
 % Keep or and map to eeg
 trials_orig = data(1).trials(ismember(data(1).trials,good));
@@ -122,7 +125,7 @@ stackDs = {};
 
 % Prep
 for i = 1:length(trials_orig)
-    
+
     % Process final sounds fro cross validation
     sfinal = fullfile(finalsounds(i).folder,finalsounds(i).name);
     [sfinal, Fs] = audioread(sfinal);
@@ -131,7 +134,6 @@ for i = 1:length(trials_orig)
     sfinal1 = (sfinal(:,1)'.* W)';
     sfinal2 = fbank(sfinal(:,1));
     finalDs{i} = mTRFenvelope(sfinal1,Fs,fsDesired);
-    % finalDsM{i} = mTRFenvelope(sfinal2,Fs,fsDesired);
 
     % Background sounds
     sback = fullfile(backgrounds(i).folder,backgrounds(i).name);
@@ -157,7 +159,7 @@ for i = 1:length(trials_orig)
     tr = round(resample(sfinal(:,2),fsDesired,Fs));
     tr = diff([0; tr > 0]);
     ftr = double(tr == 1);
-    ftr(1:round(0.5*fsDesired)) = 0;  
+    ftr(1:round(0.5*fsDesired)) = 0;
     ftriggers{i} = ftr;
 
     % background onset trigger (trial starts at background onset)
@@ -166,12 +168,12 @@ for i = 1:length(trials_orig)
     btriggers{i} = btr;
 
     % Stacked approach
-    stackDs{i} = cat(2,backDs{i},btriggers{i},foreDs{i},ftriggers{i});
+    stackDs{i} = cat(2,backDs{i},foreDs{i});
 
     % Downsample EEG
     eeg = squeeze(data(1).erpBackBP{1}(:,:,trials_eeg(i)))';
     eeg = mTRFresample(eeg,data(1).fs,fsDesired);
-    
+
     % Ensure alignment
     nS = min([size(backDs{i},1), size(foreDs{i},1), size(ftriggers{i},1), size(btriggers{i},1), size(eeg,1)]);
     backDs{i}    = backDs{i}(1:nS,:);
@@ -192,19 +194,20 @@ ftriggers = ftriggers(ok);
 btriggers = btriggers(ok);
 
 % Standardize all eeg
-allEEG = cat(1,eegDs{:});          
+allEEG = cat(1,eegDs{:});
 muE = mean(allEEG,1);
 sdE = std(allEEG,0,1);
 sdE(sdE < 1e-6) = 1;
 for k = 1:numel(eegDs)
-    eegDs{k} = (eegDs{k} - muE) ./ sdE;  
+    eegDs{k} = (eegDs{k} - muE) ./ sdE;
 end
+if ~isfolder(append(base2,'TRFscale')), mkdir(append(base2,'TRFscale')); end
+save(sprintf(append(base2,'TRFscale/%s.mat'),data(1).ID), 'muE', 'sdE');
 
 % How are we doing ?
 rB = rms(cat(1,backDs{:}));
 rF = rms(cat(1,foreDs{:}));
 fprintf('Fore/Back RMS ratio = %.2f (%.2f dB)\n', rF/rB, 20*log10(rF/rB));
-
 
 %% Estimate and save mTRFs
 lambdas = 10.^(-2:0.25:6);
@@ -217,28 +220,21 @@ end
 
 % Cross-validate
 [statsStack,t] = mTRFcrossval(stackDs,eegDs,fsDesired,1,lagMin,lagMax,lambdas,'zeropad',1);
-[statsb,~]     = mTRFcrossval(backDs,eegDs,fsDesired,1,lagMin,lagMax,lambdas,'zeropad',1);
-[statsf,~]     = mTRFcrossval(foreDs,eegDs,fsDesired,1,lagMin,lagMax,lambdas,'zeropad',1);
-[statsfo2,~]   = mTRFcrossval(fore2Ds,eegDs,fsDesired,1,lagMin,lagMax,lambdas,'zeropad',1);
 
 [~,idxStack] = max(mean(statsStack.r,[1 3])); lambdaStack(sub) = lambdas(idxStack);
-[~,idxb]     = max(mean(statsb.r,[1 3]));     lambdab(sub)     = lambdas(idxb);
-[~,idxf]     = max(mean(statsf.r,[1 3]));     lambdaf(sub)     = lambdas(idxf);
-[~,idxfo2]   = max(mean(statsfo2.r,[1 3]));   lambdafo2(sub)   = lambdas(idxfo2);
 
 % Train
 mdl  = mTRFtrain(stackDs,eegDs,fsDesired,1,lagMin,lagMax,lambdaStack(sub),'zeropad',1);
-fore = mTRFtrain(foreDs,eegDs,fsDesired,1,lagMin,lagMax,lambdaf(sub),'zeropad',1);   % legacy
-back = mTRFtrain(backDs,eegDs,fsDesired,1,lagMin,lagMax,lambdab(sub),'zeropad',1);   % legacy
-fore2= mTRFtrain(fore2Ds,eegDs,fsDesired,1,lagMin,lagMax,lambdafo2(sub),'zeropad',1);% supplement
 
 % Save
+if ~isdir(append(base2,'postGEIG'))
+    mkdir(append(base2,'postGEIG'))
+end
 chanlocs = data(1).EEG.chanlocs;
 str = sprintf(append(base2,'postGEIG/%s.mat'),data(1).ID);
-save(str,'mdl','fore','back','fore2','eegDs','stackDs','chanlocs','lambdas', ...
-         'statsStack','statsb','statsf','statsfo2', ...
-         'lambdaStack','lambdab','lambdaf','lambdafo2','-v7.3');
-toc
+save(str,'mdl','eegDs','stackDs','chanlocs','lambdas', ...
+         'statsStack', ...
+         'lambdaStack','-v7.3');
+toc(timer)
 
 end
-
